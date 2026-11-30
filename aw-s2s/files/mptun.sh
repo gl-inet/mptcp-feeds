@@ -233,7 +233,13 @@ format_udp_cfg() {
     local peers="$(jsonfilter -q -i $1 -e  '@.udpTun.peers')"
     [ -z "$interface" -o -z "$peers" ] && return 1
 
-    local awg_params="$(jsonfilter -q -i $1 -e '@.udpTun.awgParams' | tr -d '{}"' | tr ',' '\n' | sed 's/:/ = /')"
+    local awg_params="$(
+        jsonfilter -q -i "$1" -e '@.udpTun.awgParams' |
+            tr -d '{}"' |
+            tr ',' '\n' |
+            sed -e 's/:/ = /' \
+                -e '/^[[:blank:]]*HeaderProtectionKey[[:blank:]]*=/s#\\/#/#g'
+    )"
 
     eval $(echo $interface|jsonfilter -q -e 'address=@.address' -e 'privateKey=@.privateKey')
     eval $(echo $interface|jsonfilter -q -e 'listenPort=@.listenPort')
