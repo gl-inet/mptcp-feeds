@@ -241,8 +241,9 @@ format_udp_cfg() {
                 -e '/^[[:blank:]]*HeaderProtectionKey[[:blank:]]*=/s#\\/#/#g'
     )"
 
-    eval $(echo $interface|jsonfilter -q -e 'address=@.address' -e 'privateKey=@.privateKey')
-    eval $(echo $interface|jsonfilter -q -e 'listenPort=@.listenPort')
+    local address="$(echo "$interface"|jsonfilter -q -e '@.address')"
+    local privateKey="$(echo "$interface"|jsonfilter -q -e '@.privateKey')"
+    local listenPort="$(echo "$interface"|jsonfilter -q -e '@.listenPort')"
 cat >$FILE <<EOF
 [Interface]
 privateKey=$privateKey
@@ -257,8 +258,10 @@ EOF
 
         [ -z "$peer" ] &&  break
         let i=i+1;
-        eval $(echo $peer|jsonfilter -q -e 'endPoint=@.endPoint' -e 'allowedIps=@.allowedIps' \
-         -e 'persistentKeepalive=@.persistentKeepalive' -e 'publicKey=@.publicKey')
+        local endPoint="$(echo "$peer"|jsonfilter -q -e '@.endPoint')"
+        local allowedIps="$(echo "$peer"|jsonfilter -q -e '@.allowedIps')"
+        local persistentKeepalive="$(echo "$peer"|jsonfilter -q -e '@.persistentKeepalive')"
+        local publicKey="$(echo "$peer"|jsonfilter -q -e '@.publicKey')"
         [ -n "$DEBUG_SERVER" ] && endPoint="$DEBUG_SERVER":${endPoint##*:}
 cat >>$FILE <<EOF
 
