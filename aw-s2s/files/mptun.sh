@@ -243,7 +243,7 @@ format_udp_cfg() {
 
     local address="$(echo "$interface"|jsonfilter -q -e '@.address')"
     local privateKey="$(echo "$interface"|jsonfilter -q -e '@.privateKey')"
-    local listenPort="$(echo "$interface"|jsonfilter -q -e '@.listenPort')"
+    listenPort="$(echo "$interface"|jsonfilter -q -e '@.listenPort')"
 cat >$FILE <<EOF
 [Interface]
 privateKey=$privateKey
