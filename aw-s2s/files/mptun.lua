@@ -27,6 +27,7 @@ local ERROR_CODES = {
     startup_conditions_not_met = 210,
     upgrade_sync_pending = 211,
     wifi_fetch_required = 220,
+    wifi_apply_failed = 221,
     speedtest_target_unavailable = 230
 }
 
@@ -2425,7 +2426,7 @@ local function wifi_sync_preview(networks)
         end
         local view = { network = group.network, ifaces = setmetatable({}, cjson.array_mt) }
         for _, iface in ipairs(group.ifaces) do
-            if type(iface) ~= "table" or type(iface.band) ~= "string" or iface.band == "" or
+            if type(iface) ~= "table" or type(iface.id) ~= "number" or iface.id < 1 or iface.id % 1 ~= 0 or
                 type(iface.ssid) ~= "string" or type(iface.encryption) ~= "string" or
                 iface.encryption == "" or
                 (iface.key ~= nil and type(iface.key) ~= "string") or
@@ -2433,9 +2434,17 @@ local function wifi_sync_preview(networks)
                 return nil
             end
             view.ifaces[#view.ifaces + 1] = {
-                band = iface.band, ssid = iface.ssid,
+                id = iface.id, bands = setmetatable({}, cjson.array_mt), ssid = iface.ssid,
                 encryption = iface.encryption, key = iface.key
             }
+            if not is_wifi_sync_array(iface.bands) or #iface.bands == 0 then return nil end
+            local seen = {}
+            for _, band in ipairs(iface.bands) do
+                if (band ~= "2g" and band ~= "5g" and band ~= "6g") or seen[band] then return nil end
+                seen[band] = true
+                local bands = view.ifaces[#view.ifaces].bands
+                bands[#bands + 1] = band
+            end
         end
         preview[#preview + 1] = view
     end
@@ -2448,16 +2457,17 @@ end
     @method-desc: fetch the primary's last successfully cached Wi-Fi configuration for preview without applying it
     @out string version Version of the fetched snapshot, required when submitting a selection; empty when fetching fails.
     @out array networks Network groups included in the preview.
-    @out string networks[].network Network name: lan, guest, or iot.
+    @out string networks[].network Local network name, including existing VLAN networks.
     @out array networks[].ifaces Wi-Fi interfaces in this network.
-    @out string networks[].ifaces[].band Wi-Fi band: 2g, 5g, or 6g.
+    @out number networks[].ifaces[].id Entry ID within this network and version.
+    @out array networks[].ifaces[].bands Wi-Fi bands: 2g, 5g, or 6g.
     @out string networks[].ifaces[].ssid Wi-Fi network name.
     @out string networks[].ifaces[].encryption Wi-Fi encryption mode.
     @out string ?networks[].ifaces[].key Wi-Fi password; omitted for open networks.
     @out number ?err_code Error code when the request fails.
     @out string ?err_msg Error message when the request fails.
     @in-example: {"jsonrpc":"2.0","id":1,"method":"call","params":["","mptun","fetch_wifi_config",{}]}
-    @out-example: {"jsonrpc":"2.0","id":1,"result":{"version":"0123456789abcdef0123456789abcdef:1","networks":[{"network":"lan","ifaces":[{"band":"5g","ssid":"home","encryption":"psk2","key":"example-password"}]}]}}
+    @out-example: {"jsonrpc":"2.0","id":1,"result":{"version":"0123456789abcdef0123456789abcdef:1","networks":[{"network":"lan","ifaces":[{"id":1,"bands":["5g"],"ssid":"home","encryption":"psk2","key":"example-password"}]}]}}
 --]]
 function M.fetch_wifi_config()
     -- oui.ubus uses yielding nginx sockets; Lua 5.1 cannot yield through pcall.
@@ -2499,7 +2509,7 @@ end
     @method-desc: read the cached Wi-Fi preview and selections from wholly successful apply requests
     @out string version Cached preview version; empty before the first successful fetch.
     @out array networks Cached preview, with the same fields as fetch_wifi_config.
-    @out array applied Applied selections, containing only network and ifaces[].band.
+    @out array applied Applied selections, containing only network and ifaces[].id.
     @in-example: {"jsonrpc":"2.0","id":1,"method":"call","params":["","mptun","get_wifi_sync_status",{}]}
     @out-example: {"jsonrpc":"2.0","id":1,"result":{"version":"","networks":[],"applied":[]}}
 --]]
@@ -2527,10 +2537,10 @@ function M.get_wifi_sync_status()
         end
         local selected = { network = group.network, ifaces = setmetatable({}, cjson.array_mt) }
         for _, iface in ipairs(group.ifaces) do
-            if type(iface) ~= "table" or type(iface.band) ~= "string" or iface.band == "" then
+            if type(iface) ~= "table" or type(iface.id) ~= "number" or iface.id < 1 or iface.id % 1 ~= 0 then
                 return { err_code = get_error_code('operation_failed'), err_msg = "wifi_sync_unavailable" }
             end
-            selected.ifaces[#selected.ifaces + 1] = { band = iface.band }
+            selected.ifaces[#selected.ifaces + 1] = { id = iface.id }
         end
         applied[#applied + 1] = selected
     end
@@ -2545,8 +2555,8 @@ end
     @method-name: apply_wifi_config
     @method-desc: apply selected preview entries to existing local Wi-Fi interfaces
     @in string version Version returned by the fetch_wifi_config call used for this selection.
-    @in array networks Selected network groups with band entries from that preview; SSID and security settings come from the backend cache.
-    @in-example: {"jsonrpc":"2.0","id":1,"method":"call","params":["","mptun","apply_wifi_config",{"version":"0123456789abcdef0123456789abcdef:1","networks":[{"network":"lan","ifaces":[{"band":"5g"}]}]}]}
+    @in array networks Selected network groups with internal ID entries from that preview; SSID and security settings come from the backend cache.
+    @in-example: {"jsonrpc":"2.0","id":1,"method":"call","params":["","mptun","apply_wifi_config",{"version":"0123456789abcdef0123456789abcdef:1","networks":[{"network":"lan","ifaces":[{"id":1}]}]}]}
     @out number ?err_code Error code when the selection or application fails.
     @out string ?err_msg Error message when the selection or application fails.
     @out-example: {"jsonrpc":"2.0","id":1,"result":{}}
@@ -2575,6 +2585,7 @@ function M.apply_wifi_config(params)
             if result.err_msg == 'busy' then name = 'busy'
             elseif result.err_msg == 'fetch_required' or result.err_msg == 'version_mismatch' then
                 name = 'wifi_fetch_required'
+            elseif result.err_msg == 'apply_failed' then name = 'wifi_apply_failed'
             elseif result.err_msg == 'invalid_selection' then name = 'invalid_params' end
             return { err_code = get_error_code(name), err_msg = result.err_msg }
         end
