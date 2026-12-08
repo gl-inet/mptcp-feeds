@@ -226,6 +226,11 @@ EOF
 
 
 
+# Drop control characters so a field cannot add config lines.
+cfg_value() {
+    printf '%s' "$1" | tr -d '[:cntrl:]'
+}
+
 format_udp_cfg() {
     local FILE="$2"
     local proto_type="$3"
@@ -235,15 +240,16 @@ format_udp_cfg() {
 
     local awg_params="$(
         jsonfilter -q -i "$1" -e '@.udpTun.awgParams' |
+            tr -d '[:cntrl:]' |
+            sed 's/, "/\n "/g' |
             tr -d '{}"' |
-            tr ',' '\n' |
             sed -e 's/:/ = /' \
                 -e '/^[[:blank:]]*HeaderProtectionKey[[:blank:]]*=/s#\\/#/#g'
     )"
 
     local address="$(echo "$interface"|jsonfilter -q -e '@.address')"
-    local privateKey="$(echo "$interface"|jsonfilter -q -e '@.privateKey')"
-    listenPort="$(echo "$interface"|jsonfilter -q -e '@.listenPort')"
+    local privateKey="$(cfg_value "$(echo "$interface"|jsonfilter -q -e '@.privateKey')")"
+    listenPort="$(cfg_value "$(echo "$interface"|jsonfilter -q -e '@.listenPort')")"
 cat >$FILE <<EOF
 [Interface]
 privateKey=$privateKey
@@ -258,10 +264,10 @@ EOF
 
         [ -z "$peer" ] &&  break
         let i=i+1;
-        local endPoint="$(echo "$peer"|jsonfilter -q -e '@.endPoint')"
-        local allowedIps="$(echo "$peer"|jsonfilter -q -e '@.allowedIps')"
-        local persistentKeepalive="$(echo "$peer"|jsonfilter -q -e '@.persistentKeepalive')"
-        local publicKey="$(echo "$peer"|jsonfilter -q -e '@.publicKey')"
+        local endPoint="$(cfg_value "$(echo "$peer"|jsonfilter -q -e '@.endPoint')")"
+        local allowedIps="$(cfg_value "$(echo "$peer"|jsonfilter -q -e '@.allowedIps')")"
+        local persistentKeepalive="$(cfg_value "$(echo "$peer"|jsonfilter -q -e '@.persistentKeepalive')")"
+        local publicKey="$(cfg_value "$(echo "$peer"|jsonfilter -q -e '@.publicKey')")"
         [ -n "$DEBUG_SERVER" ] && endPoint="$DEBUG_SERVER":${endPoint##*:}
 cat >>$FILE <<EOF
 
